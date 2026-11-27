@@ -6,9 +6,23 @@ import { deriveFormation, orderedBench, playerExplorerHref, type SquadPlayer } f
 import { getTeamPresentation } from "@/lib/fpl-entry/team-colors";
 import { difficultyBand, emptyFixtureLabel, selectSquadFixtures, type SquadFixtureCalendar, type SquadFixtureMode, type TeamFixture } from "@/lib/fpl/fixture-runs";
 
-export function SquadPitch({ picks, fixtureCalendar }: { picks: SquadPlayer[]; fixtureCalendar: SquadFixtureCalendar }) {
-  const [fixtureMode, setFixtureMode] = useState<SquadFixtureMode>("NEXT_THREE");
+type SubstitutionProps = { onLineupSwap?: (firstId: number, secondId: number) => void; canLineupSwap?: (firstId: number, secondId: number) => boolean };
+
+export function SquadPitch({ picks, fixtureCalendar, initialFixtureMode = "NEXT_THREE", onPlayerSelect, incomingIds = [], onLineupSwap, canLineupSwap }: { picks: SquadPlayer[]; fixtureCalendar: SquadFixtureCalendar; initialFixtureMode?: SquadFixtureMode; onPlayerSelect?: (playerId: number) => void; incomingIds?: number[] } & SubstitutionProps) {
+  const [fixtureMode, setFixtureMode] = useState<SquadFixtureMode>(initialFixtureMode);
+  const [substitutionId, setSubstitutionId] = useState<number | null>(null);
   const formation = deriveFormation(picks);
+  function choosePlayer(id: number) {
+    if (substitutionId == null) { onPlayerSelect?.(id); return; }
+    if (id === substitutionId) { setSubstitutionId(null); return; }
+    if (canLineupSwap?.(substitutionId, id)) { onLineupSwap?.(substitutionId, id); setSubstitutionId(null); }
+  }
+  const substitutionProps = (id: number) => ({
+    onSubstitute: onLineupSwap ? () => substitutionId == null ? setSubstitutionId(id) : choosePlayer(id) : undefined,
+    substitutionActive: substitutionId != null, selected: substitutionId === id,
+    eligible: substitutionId != null && !!canLineupSwap?.(substitutionId, id),
+    onCancel: () => setSubstitutionId(null),
+  });
   const fixturesFor = (pick: SquadPlayer) => selectSquadFixtures(fixtureCalendar.fixturesByTeam[pick.fplTeamId] ?? [], fixtureMode);
   const selectedGameweek = fixtureMode === "NEXT_THREE" ? null : fixtureMode;
   const fixtureStatus = fixtureCalendar.status === "CURRENT"
@@ -27,26 +41,27 @@ export function SquadPitch({ picks, fixtureCalendar }: { picks: SquadPlayer[]; f
           <p className={`fixture-freshness fixture-freshness-${fixtureCalendar.status.toLowerCase()}`}>{fixtureStatus}</p>
         </div>
         <label className="gameweek-picker">Fixture view
-          <select aria-label="Fixture view" value={String(fixtureMode)} onChange={(event) => setFixtureMode(event.target.value === "NEXT_THREE" ? "NEXT_THREE" : Number(event.target.value))}>
+          <select aria-label="Fixture view" disabled={Boolean(onPlayerSelect)} value={String(fixtureMode)} onChange={(event) => setFixtureMode(event.target.value === "NEXT_THREE" ? "NEXT_THREE" : Number(event.target.value))}>
             <option value="NEXT_THREE">Next 3 fixtures</option>
             {fixtureCalendar.gameweeks.map((gameweek) => <option value={gameweek} key={gameweek}>Gameweek {gameweek}</option>)}
           </select>
         </label>
       </div>
+      {onLineupSwap && <div className="planner-substitution-help" role="status">{substitutionId == null ? "Use a player's substitution icon to swap your XI or bench order." : <><strong>Swap {picks.find(p => p.fplPlayerId === substitutionId)?.webName}</strong><span>Choose a highlighted player. Dark players cannot be swapped under lineup and captaincy rules.</span><button type="button" onClick={() => setSubstitutionId(null)}>Cancel substitution</button></>}</div>}
       <div className="football-pitch" data-testid="football-pitch">
         {formation.rows.map((row) => <div className={`pitch-row pitch-${row.position.toLowerCase()}`} key={row.position} aria-label={row.position}>
-          {row.players.map((pick) => <PlayerNode key={pick.fplPlayerId} pick={pick} fixtures={fixturesFor(pick)} selectedGameweek={selectedGameweek} fixtureCalendar={fixtureCalendar} />)}
+          {row.players.map((pick) => <PlayerNode key={pick.fplPlayerId} pick={pick} fixtures={fixturesFor(pick)} selectedGameweek={selectedGameweek} fixtureCalendar={fixtureCalendar} onSelect={onPlayerSelect ? choosePlayer : undefined} {...substitutionProps(pick.fplPlayerId)} planned={incomingIds.includes(pick.fplPlayerId)} />)}
         </div>)}
       </div>
     </section>
     <section className="panel bench-panel" aria-labelledby="bench-heading">
       <div className="pitch-heading"><div><p className="eyebrow">Substitutes</p><h2 id="bench-heading">Bench order</h2></div></div>
-      <div className="bench-row">{orderedBench(picks).map((pick) => <PlayerNode key={pick.fplPlayerId} pick={pick} fixtures={fixturesFor(pick)} selectedGameweek={selectedGameweek} fixtureCalendar={fixtureCalendar} bench />)}</div>
+      <div className="bench-row">{orderedBench(picks).map((pick) => <PlayerNode key={pick.fplPlayerId} pick={pick} fixtures={fixturesFor(pick)} selectedGameweek={selectedGameweek} fixtureCalendar={fixtureCalendar} bench onSelect={onPlayerSelect ? choosePlayer : undefined} {...substitutionProps(pick.fplPlayerId)} planned={incomingIds.includes(pick.fplPlayerId)} />)}</div>
     </section>
   </>;
 }
 
-function PlayerNode({ pick, fixtures, selectedGameweek, fixtureCalendar, bench = false }: { pick: SquadPlayer; fixtures: TeamFixture[]; selectedGameweek: number | null; fixtureCalendar: SquadFixtureCalendar; bench?: boolean }) {
+function PlayerNode({ pick, fixtures, selectedGameweek, fixtureCalendar, bench = false, onSelect, planned, onSubstitute, substitutionActive, selected, eligible, onCancel }: { pick: SquadPlayer; fixtures: TeamFixture[]; selectedGameweek: number | null; fixtureCalendar: SquadFixtureCalendar; bench?: boolean; onSelect?: (playerId: number) => void; planned?: boolean; onSubstitute?: () => void; substitutionActive?: boolean; selected?: boolean; eligible?: boolean; onCancel?: () => void }) {
   const kit = getTeamPresentation(pick.fplTeamId);
   const href = playerExplorerHref(pick.entityId) ?? `/players?${new URLSearchParams({ q: String(pick.fplPlayerId), range: "14d" })}`;
   const fallbackLabel = emptyFixtureLabel(fixtureCalendar.status, selectedGameweek);
@@ -67,7 +82,12 @@ function PlayerNode({ pick, fixtures, selectedGameweek, fixtureCalendar, bench =
       </span>
     </span>
     {bench && <small className="bench-number" aria-label={`Bench position ${pick.benchOrder}`}>{pick.benchOrder}</small>}
+    {planned && <small className="planned-player-marker">Planned arrival</small>}
   </>;
+  if (onSelect) return <div className={`pitch-player planner-player-node${planned ? " planned-arrival" : ""}${selected ? " substitution-selected" : substitutionActive ? eligible ? " substitution-eligible" : " substitution-ineligible" : ""}`} onKeyDown={event => { if (event.key === "Escape") { onCancel?.(); event.stopPropagation(); } }}>
+    <button type="button" data-testid="squad-player-card" className="planner-pitch-player planner-card-body" disabled={!!substitutionActive && !selected && !eligible} onClick={() => onSelect(pick.fplPlayerId)} aria-label={substitutionActive ? selected ? `Cancel substitution: ${pick.webName}` : `Swap with ${pick.webName}` : `Plan transfer: ${pick.webName}, ${pick.position}. ${fixtureLabel}`}>{content}</button>
+    {onSubstitute && <button type="button" className="planner-substitution-icon" aria-label={selected ? `Cancel substitution: ${pick.webName}` : `Substitute ${pick.webName}`} title={selected ? "Cancel substitution" : "Swap lineup position"} aria-pressed={!!selected} disabled={!!substitutionActive && !selected && !eligible} onClick={onSubstitute}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" /></svg></button>}
+  </div>;
   return <Link prefetch={false} data-testid="squad-player-card" className="pitch-player" href={href} aria-label={`${pick.webName}, ${pick.position}, £${pick.currentPrice.toFixed(1)}m.${pick.isCaptain ? " Captain." : pick.isViceCaptain ? " Vice captain." : ""} ${fixtureLabel}. Open recent insights.`}>{content}{!pick.entityId && <span className="mapping-note">Find player research</span>}</Link>;
 }
 

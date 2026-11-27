@@ -17,9 +17,19 @@ export class SupabaseFplRepository implements FplRepository {
     if (playerError) throw new Error(`Unable to sync FPL players: ${playerError.message}`);
     const { error: fixtureError } = await supabase.from("fpl_fixtures").upsert(snapshot.fixtures.map((fixture) => ({ fpl_fixture_id: fixture.fplFixtureId, event_id: fixture.eventId, kickoff_time: fixture.kickoffTime, home_team_id: fixture.homeTeamId, away_team_id: fixture.awayTeamId, home_difficulty: fixture.homeDifficulty, away_difficulty: fixture.awayDifficulty, finished: fixture.finished, started: fixture.started, source: "OFFICIAL_FPL_FIXTURES", sync_run_id: runId, updated_at: snapshot.fetchedAt })), { onConflict: "fpl_fixture_id" });
     if (fixtureError) throw new Error(`Unable to sync FPL fixtures: ${fixtureError.message}`);
+    if (snapshot.plannerRules) {
+      const { error: ruleError } = await supabase.from("fpl_rule_sets").upsert({ season: snapshot.plannerRules.season, rules: snapshot.plannerRules, updated_at: snapshot.fetchedAt });
+      if (ruleError) throw new Error(`Unable to save planner rules: ${ruleError.message}`);
+      const { error: eventError } = await supabase.from("fpl_events").upsert(snapshot.plannerRules.events.map(event => ({ season: snapshot.plannerRules!.season, event_id: event.id, deadline_time: event.deadline })), { onConflict: "season,event_id" });
+      if (eventError) throw new Error(`Unable to save FPL events: ${eventError.message}`);
+    }
     const { error: snapshotError } = await supabase.from("fpl_player_price_snapshots").upsert(snapshot.players.map((player) => ({ sync_run_id: runId, fpl_player_id: player.fplPlayerId, price: player.currentPrice, observed_at: snapshot.fetchedAt, event_id: snapshot.eventId, source: "OFFICIAL_BOOTSTRAP" })), { onConflict: "sync_run_id,fpl_player_id", ignoreDuplicates: true });
     if (snapshotError) throw new Error(`Unable to store FPL price snapshots: ${snapshotError.message}`);
     await reconcileStoredEntities(snapshot);
+    if (snapshot.plannerRules) {
+      try { await (await import("@/lib/planner/repository")).revalidateSavedPlans(); }
+      catch { console.warn("FPL data saved; transfer-plan revalidation is pending. Plans will also be checked when opened."); }
+    }
     const completedAt = new Date().toISOString(); const { error } = await supabase.from("fpl_sync_runs").update({ status: "COMPLETED", completed_at: completedAt, player_count: snapshot.players.length, team_count: snapshot.teams.length, error_message: null }).eq("id", runId); if (error) throw new Error(`Unable to complete FPL sync: ${error.message}`);
     return { runId, status: "COMPLETED" as const, teamCount: snapshot.teams.length, playerCount: snapshot.players.length, completedAt, errorMessage: null };
   }

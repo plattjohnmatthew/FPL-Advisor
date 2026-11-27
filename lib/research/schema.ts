@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PRIMARY_CATEGORIES } from "@/lib/insights/schema";
+import type { OfficialFixtureContext } from "./fixture-context";
 
 export const ResearchQueryPlanSchema = z.object({
   playerEntities: z.array(z.string().trim().min(1)), teamEntities: z.array(z.string().trim().min(1)),
@@ -52,5 +53,5 @@ export const ResearchAnswerSchema = z.object({
 export type ResearchAnswer = z.infer<typeof ResearchAnswerSchema>;
 
 export type ResearchSource = { sourceId?: string; evidenceIds: string[]; episodeId: string; episodeTitle: string; sourceName: string; sourceUrl: string; publishedAt: string; timestampSeconds: number | null };
-export type ResearchResponse = { question: string; scope: ResolvedResearchScope; answer: ResearchAnswer; sources: ResearchSource[]; analysis?: { id: string; createdAt: string; reused: boolean } };
+export type ResearchResponse = { question: string; scope: ResolvedResearchScope; answer: ResearchAnswer; sources: ResearchSource[]; officialFixtureContext?: OfficialFixtureContext; managerContext?: import("@/lib/planner/ai-context").FplManagerContext | null; analysis?: { id: string; createdAt: string; reused: boolean } };
 export type ResearchContextMode = "GLOBAL" | "MY_TEAM";

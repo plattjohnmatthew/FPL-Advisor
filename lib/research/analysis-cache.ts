@@ -11,8 +11,8 @@ export function queryFingerprint(plan: ResearchQueryPlan) {
   return digest({ players: [...plan.playerEntities].sort(), teams: [...plan.teamEntities].sort(), categories: [...plan.categories].sort(), creators: [...plan.creators].sort(), gameweeks: [...plan.gameweeks].sort((a, b) => a - b), chronological: plan.chronologicalComparison, current: plan.currentDecision, splits: plan.splitFocus });
 }
 
-export function evidenceFingerprint(insights: RetrievedInsight[], splits: RetrievedSplitDecision[]) {
-  return digest({ insights: insights.map((item) => item.id).sort(), splits: splits.map((split) => ({ id: split.id, question: split.question, positions: split.positions.map((position) => ({ id: position.positionId, position: position.position, reasoning: position.reasoning, insightIds: [...position.supportingInsightIds].sort() })).sort((a, b) => a.id.localeCompare(b.id)) })).sort((a, b) => a.id.localeCompare(b.id)) });
+export function evidenceFingerprint(insights: RetrievedInsight[], splits: RetrievedSplitDecision[], domainContext?: unknown) {
+  return digest({ insights: insights.map((item) => item.id).sort(), splits: splits.map((split) => ({ id: split.id, question: split.question, positions: split.positions.map((position) => ({ id: position.positionId, position: position.position, reasoning: position.reasoning, insightIds: [...position.supportingInsightIds].sort() })).sort((a, b) => a.id.localeCompare(b.id)) })).sort((a, b) => a.id.localeCompare(b.id)), domainContext });
 }
 
 function bigrams(value: string) { const padded = ` ${value} `; return Array.from({ length: Math.max(0, padded.length - 1) }, (_, index) => padded.slice(index, index + 2)); }

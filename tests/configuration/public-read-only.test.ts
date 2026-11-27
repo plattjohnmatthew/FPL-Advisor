@@ -51,7 +51,7 @@ test("public HTTP mutation handlers deny before parsing, paid calls, DB access o
         } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
       }
     }
-    assert.equal(checked, 12);
+    assert.equal(checked, 13); // Includes the private planner mutation endpoint.
     let pythonCalls = 0;
     const local = new YouTubeLocalTranscriptProvider({ execute: async () => { pythonCalls++; return { stdout: "", stderr: "" }; } });
     const supadata = new SupadataTranscriptProvider("unused-key", { fetcher: async () => { externalCalls++; throw new Error("Forbidden"); } });

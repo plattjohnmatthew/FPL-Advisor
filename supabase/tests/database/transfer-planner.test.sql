@@ -1,0 +1,18 @@
+begin;
+select plan(14);
+select has_table('public','fpl_manager_state');
+select has_table('public','fpl_squad_financials');
+select has_table('public','transfer_plans');
+select has_table('public','transfer_plan_revisions');
+select has_table('public','fpl_rule_sets');
+select has_table('public','fpl_events');
+select has_function('public','save_manager_finances',array['jsonb']);
+select has_function('public','save_transfer_plan',array['uuid','integer','jsonb']);
+select ok(not has_table_privilege('anon','public.fpl_manager_state','SELECT'),'Anonymous role cannot read finances');
+select ok(not has_table_privilege('authenticated','public.transfer_plans','SELECT'),'Authenticated API role cannot read private plans');
+select ok(not has_function_privilege('anon','public.save_manager_finances(jsonb)','EXECUTE'),'Anonymous role cannot save finances');
+select ok(not has_function_privilege('authenticated','public.save_transfer_plan(uuid,integer,jsonb)','EXECUTE'),'Authenticated API role cannot mutate plans');
+select has_trigger('public','fpl_manager_state','manager_snapshot_immutable');
+select has_trigger('public','fpl_squad_financials','player_financial_snapshot_immutable');
+select * from finish();
+rollback;

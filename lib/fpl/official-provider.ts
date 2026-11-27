@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { FplDataProvider } from "./provider";
 import type { FplPosition, FplSnapshot } from "./types";
 import { FPL_BOOTSTRAP_URL, FPL_FIXTURES_URL } from "./endpoints";
+import { rulesFromBootstrap } from "@/lib/planner/rules";
 
 const TeamSchema = z.object({ id: z.number().int().positive(), name: z.string().min(1), short_name: z.string().min(1), code: z.number().int().nullable().optional() });
 const PositionSchema = z.object({ id: z.number().int().positive(), singular_name_short: z.string().min(1) });
@@ -29,12 +30,16 @@ export class OfficialFplDataProvider implements FplDataProvider {
     const [response, fixturesResponse] = await Promise.all([this.fetcher(FPL_BOOTSTRAP_URL, request), this.fetcher(FPL_FIXTURES_URL, request)]);
     if (!response.ok) throw new Error(`FPL bootstrap request failed with HTTP ${response.status}.`);
     if (!fixturesResponse.ok) throw new Error(`FPL fixtures request failed with HTTP ${fixturesResponse.status}.`);
-    const parsed = BootstrapSchema.safeParse(await response.json());
+    const rawBootstrap: unknown = await response.json();
+    const parsed = BootstrapSchema.safeParse(rawBootstrap);
     if (!parsed.success) throw new Error(`FPL bootstrap response validation failed: ${parsed.error.issues[0]?.message ?? "unknown shape"}`);
     const parsedFixtures = FixturesSchema.safeParse(await fixturesResponse.json());
     if (!parsedFixtures.success) throw new Error(`FPL fixtures response validation failed: ${parsedFixtures.error.issues[0]?.message ?? "unknown shape"}`);
     const positions = new Map(parsed.data.element_types.map((item) => [item.id, normalizePosition(item.singular_name_short)]));
+    let plannerRules;
+    try { plannerRules = rulesFromBootstrap(rawBootstrap); } catch { /* Keep registry refresh independent of unsupported planner rules. */ }
     return {
+      plannerRules,
       fetchedAt: new Date().toISOString(),
       eventId: (parsed.data.events.find((event) => event.is_current) ?? parsed.data.events.find((event) => event.is_next))?.id ?? null,
       teams: parsed.data.teams.map((team) => ({ fplTeamId: team.id, name: team.name, shortName: team.short_name, code: team.code ?? null })),

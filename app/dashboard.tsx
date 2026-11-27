@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { DashboardView } from "@/components/research-page";
 import { Button, Input, Select, SearchInput, PageHeader, StatusBadge } from "@/components/ui/primitives";
 import { ProcessingMetrics, ProcessingWorkspace } from "@/components/processing-workspace";
+import { OfficialFixtureSources } from "@/components/official-fixture-sources";
+import { ManagerContextSources } from "@/components/manager-context-sources";
 import { Tabs } from "@/components/ui/interactive";
 import type { DashboardEpisode, DashboardSnapshot } from "@/lib/dashboard/types";
 import { REPORT_SECTION_KEYS } from "@/lib/summaries/schema";
@@ -513,6 +515,8 @@ export default function Dashboard({ initialSnapshot, view = "overview", initialQ
             <p className="research-question">You asked: {response.question}</p>
             <p className="insight-meta">Searched: {response.scope.label}{response.analysis ? ` · ${response.analysis.reused ? "Reused saved analysis" : "Saved to My Analyses"}` : ""}</p>
             <p className="answer-summary">{response.answer.answerSummary}</p>
+            <OfficialFixtureSources response={response} />
+            <ManagerContextSources response={response} />
             {response.answer.findings.length > 0 && <ul>{response.answer.findings.map((finding, index) => (
               <li key={`${finding.type}-${index}`}>
                 <span className={`interpretation interpretation-${finding.type === "CONSENSUS" ? "consensus" : finding.type === "DISAGREEMENT" ? "disagreement" : "creator_claim"}`}>{humanizeStatus(finding.type)}</span>

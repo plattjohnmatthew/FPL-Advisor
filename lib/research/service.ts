@@ -8,9 +8,11 @@ import { findFplPlayers } from "@/lib/fpl/repository";
 import type { FplPosition } from "@/lib/fpl/types";
 import type { ResearchAnalysisStore } from "./analysis-repository";
 import { evidenceFingerprint, queryFingerprint } from "./analysis-cache";
+import { unavailableFixtureContext, type OfficialFixtureContext } from "./fixture-context";
+import { managerModelContext, type FplManagerContext } from "@/lib/planner/ai-context";
 
 export class FplResearchService {
-  constructor(private readonly interpreter: ResearchQueryInterpreter, private readonly repository: ResearchRepository, private readonly answerGenerator: ResearchAnswerGenerator, private readonly squads = new CurrentSquadContextService(), private readonly replacementFinder: typeof findFplPlayers = findFplPlayers, private readonly analyses?: ResearchAnalysisStore) {}
+  constructor(private readonly interpreter: ResearchQueryInterpreter, private readonly repository: ResearchRepository, private readonly answerGenerator: ResearchAnswerGenerator, private readonly squads = new CurrentSquadContextService(), private readonly replacementFinder: typeof findFplPlayers = findFplPlayers, private readonly analyses?: ResearchAnalysisStore, private readonly fixtureLoader?: () => Promise<OfficialFixtureContext>, private readonly managerLoader?: (question: string) => Promise<FplManagerContext | null>) {}
 
   async ask(rawQuestion: string, selection: ResearchScopeSelection = { preset: DEFAULT_RESEARCH_SCOPE, timezoneOffsetMinutes: 0 }, contextMode: ResearchContextMode = "GLOBAL"): Promise<ResearchResponse> {
     const question = rawQuestion.trim();
@@ -20,9 +22,11 @@ export class FplResearchService {
     this.validateDates(interpreted.dateFrom, interpreted.dateTo);
     const scope = resolveResearchScope(selection, interpreted);
     let plan = applyResearchScope(interpreted, scope);
-    const squad = contextMode === "MY_TEAM" ? await this.squads.getCurrent() : null;
+    const managerContext = this.managerLoader ? await this.managerLoader(question).catch(() => null) : undefined;
+    const squad = contextMode === "MY_TEAM" ? managerContext ? this.managerSquad(managerContext) : await this.squads.getCurrent() : null;
     if (contextMode === "MY_TEAM" && !squad) throw new Error("No saved public FPL squad is available for My Team research.");
     if (squad) plan = await this.applySquadRetrieval(question, plan, squad);
+    if (managerContext && (contextMode === "MY_TEAM" || /plan|buy|transfer|afford|owned|my players|my squad/i.test(question))) plan = { ...plan, playerEntities: [...new Set([...plan.playerEntities, ...managerContext.retrievalPlayerNames])], maxResults: Math.max(plan.maxResults, 60) };
     let primaryInsights = await this.repository.searchInsights(plan);
     if (primaryInsights.length === 0 && plan.searchTerms.length > 0) {
       primaryInsights = await this.repository.searchInsights({ ...plan, searchTerms: [] });
@@ -31,7 +35,12 @@ export class FplResearchService {
     const primaryIds = new Set(primaryInsights.map((item) => item.id));
     const missingIds = [...new Set(splits.flatMap((split) => split.positions.flatMap((position) => position.supportingInsightIds)))].filter((id) => !primaryIds.has(id));
     const insights = [...primaryInsights, ...await this.repository.loadInsightsByIds(missingIds)];
-    const queryHash = queryFingerprint(plan); const evidenceHash = evidenceFingerprint(insights, splits);
+    const officialFixtureContext = this.fixtureLoader ? await this.fixtureLoader().catch(() => unavailableFixtureContext()) : undefined;
+    const squadContext = squad ? this.answerSquadContext(squad, plan) : undefined;
+    const domainContext = officialFixtureContext || managerContext ? { ...squadContext, ...(officialFixtureContext ? { officialFixtures: officialFixtureContext } : {}), ...(managerContext ? { manager: managerModelContext(managerContext) } : {}) } : squadContext;
+    const officialIds = new Set(officialFixtureContext?.status === "UNAVAILABLE" ? [] : officialFixtureContext?.teams.filter(team => team.fixtures.length > 0).map(team => team.evidenceId));
+    if (managerContext) { officialIds.add(managerContext.evidenceId); if (managerContext.planEvidenceId) officialIds.add(managerContext.planEvidenceId); }
+    const queryHash = queryFingerprint(plan); const evidenceHash = evidenceFingerprint(insights, splits, this.managerLoader ? { version: "planner-context-v1", context: domainContext } : domainContext);
     const lookup = { question, contextMode, scope, queryFingerprint: queryHash, evidenceFingerprint: evidenceHash };
     const reusable = await this.analyses?.findReusable(lookup);
     if (reusable) return { ...reusable.response, question, analysis: { id: reusable.id, createdAt: reusable.createdAt, reused: true } };
@@ -39,23 +48,34 @@ export class FplResearchService {
     const evidenceById = new Map(evidence.map((item) => [item.evidenceId, item]));
     const normalizedSplits = splits.map((split) => ({ ...split, positions: split.positions.map((position) => ({ ...position, evidenceIds: position.supportingInsightIds.map(evidenceId) })) }));
 
-    if (evidence.length === 0) return this.persist({
-      question, scope, answer: { answerSummary: "There is not enough evidence in the selected period to answer this question.", answerSummaryEvidenceIds: [], findings: [], insufficientEvidence: `No relevant stored insights were found within ${scope.label}.` }, sources: [],
+    if (this.managerLoader && !managerContext && /afford|\bbank\b|free transfers?|selling price|available chips/i.test(question)) return this.persist({
+      question, scope, answer: { answerSummary: "Financial validation is unavailable until your current financial state is confirmed in Transfer Planner.", answerSummaryEvidenceIds: [], findings: [], insufficientEvidence: "No transfer has been approved. Save bank, actual selling values, free transfers and chip availability in Transfer Planner, then ask again." }, sources: [], officialFixtureContext, managerContext: null,
+    }, lookup, [], [], null);
+
+    if (evidence.length === 0 && officialIds.size === 0) return this.persist({
+      question, scope, answer: { answerSummary: "There is not enough evidence in the selected period to answer this question.", answerSummaryEvidenceIds: [], findings: [], insufficientEvidence: `No relevant stored insights were found within ${scope.label}.${officialFixtureContext ? " Official fixture data is unavailable; refresh FPL data in Settings before asking about upcoming runs." : ""}` }, sources: [], officialFixtureContext, managerContext,
     }, lookup, [], [], null);
 
     let answer: ResearchAnswer;
     const answerModel = getOpenAIModel("CHAT_ANSWER");
     try {
-      answer = ResearchAnswerSchema.parse(await this.answerGenerator.answer(question, evidence, normalizedSplits, undefined, { requestId, model: answerModel, domainContext: squad ? this.answerSquadContext(squad, plan) : undefined }));
-      this.validateAnswer(answer, evidenceById);
+      answer = ResearchAnswerSchema.parse(await this.answerGenerator.answer(question, evidence, normalizedSplits, undefined, { requestId, model: answerModel, domainContext }));
+      this.validateAnswer(answer, evidenceById, officialIds);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid grounded answer";
-      answer = ResearchAnswerSchema.parse(await this.answerGenerator.answer(question, evidence, normalizedSplits, { error: message, validEvidenceIds: [...evidenceById.keys()] }, { requestId, model: answerModel, domainContext: squad ? this.answerSquadContext(squad, plan) : undefined }));
-      this.validateAnswer(answer, evidenceById);
+      answer = ResearchAnswerSchema.parse(await this.answerGenerator.answer(question, evidence, normalizedSplits, { error: message, validEvidenceIds: [...evidenceById.keys(), ...officialIds] }, { requestId, model: answerModel, domainContext }));
+      this.validateAnswer(answer, evidenceById, officialIds);
+    }
+    if (managerContext?.deterministicChecks.length) {
+      // Financial approval is generated by the engine, never by model prose.
+      answer.answerSummary = managerContext.deterministicChecks.map(check => check.message).join(" ");
+      answer.answerSummaryEvidenceIds = [managerContext.evidenceId, ...(managerContext.planEvidenceId ? [managerContext.planEvidenceId] : [])];
+      answer.findings = answer.findings.filter(finding => finding.type !== "ANSWER" && finding.evidenceIds.some(id => evidenceById.has(id))).map(finding => ({ ...finding, statement: `Creator research / interpretation: ${finding.statement}` }));
     }
     const cited = new Set([...answer.answerSummaryEvidenceIds, ...answer.findings.flatMap((finding) => finding.evidenceIds)]);
-    const sources = this.buildSources([...cited].map((id) => evidenceById.get(id)!));
-    return this.persist({ question, scope, answer, sources }, lookup, [...cited].map((id) => evidenceById.get(id)!.insightId), sources.map((source) => source.episodeId), answerModel);
+    const citedInsights = [...cited].flatMap(id => evidenceById.has(id) ? [evidenceById.get(id)!] : []);
+    const sources = this.buildSources(citedInsights);
+    return this.persist({ question, scope, answer, sources, officialFixtureContext, managerContext }, lookup, citedInsights.map(item => item.insightId), sources.map((source) => source.episodeId), answerModel);
   }
 
   private async persist(response: ResearchResponse, lookup: { question: string; contextMode: ResearchContextMode; scope: ResearchResponse["scope"]; queryFingerprint: string; evidenceFingerprint: string }, citedInsightIds: string[], sourceEpisodeIds: string[], answerModel: string | null) {
@@ -64,10 +84,13 @@ export class FplResearchService {
     return { ...response, analysis: { id: saved.id, createdAt: saved.createdAt, reused: false } };
   }
 
-  private validateAnswer(answer: ResearchAnswer, evidenceById: Map<string, RetrievedEvidence>) {
+  private validateAnswer(answer: ResearchAnswer, evidenceById: Map<string, RetrievedEvidence>, officialIds: Set<string>) {
     if (!answer.insufficientEvidence && answer.answerSummaryEvidenceIds.length === 0) throw new Error("The answer summary must cite retrieved evidence.");
     for (const id of [...answer.answerSummaryEvidenceIds, ...answer.findings.flatMap((finding) => finding.evidenceIds)]) {
-      if (!evidenceById.has(id)) throw new Error(`Research answer referenced unknown evidence ID: ${id}`);
+      if (!evidenceById.has(id) && !officialIds.has(id)) throw new Error(`Research answer referenced unknown evidence ID: ${id}`);
+    }
+    for (const finding of answer.findings) {
+      if (["CONSENSUS", "DISAGREEMENT", "CHANGE_OVER_TIME"].includes(finding.type) && !finding.evidenceIds.some(id => evidenceById.has(id))) throw new Error("Creator agreement, disagreement or historical change must cite creator evidence, not only current fixtures.");
     }
   }
 
@@ -103,12 +126,18 @@ export class FplResearchService {
     return { ...plan, playerEntities: [...new Set(names)], maxResults: Math.max(plan.maxResults, replacement ? 60 : 40) };
   }
 
+  private managerSquad(context: FplManagerContext): CurrentSquadContext {
+    const state = context.current;
+    const players = state.players.map(p => ({ fplPlayerId: p.id, squadPosition: p.slot, multiplier: p.slot <= 11 ? 1 : 0, isCaptain: p.captain, isViceCaptain: p.vice, benchOrder: p.slot > 11 ? p.slot - 11 : null, playerName: p.name, webName: p.name, position: p.position, currentPrice: p.marketPrice / 10, teamName: p.teamName, fplTeamId: p.teamId, entityId: null, recentInsightCount: 0, isStarter: p.slot <= 11 }));
+    return { entryId: state.entryId, snapshotId: state.squadSnapshotId ?? state.id, gameweek: state.gameweek, entryName: "Manually confirmed squad", players, playerIds: players.map(p => p.fplPlayerId), entityIds: [], captain: players.find(p => p.isCaptain) ?? players[0], viceCaptain: players.find(p => p.isViceCaptain) ?? players[1] };
+  }
+
   private answerSquadContext(squad: CurrentSquadContext, plan: import("./schema").ResearchQueryPlan) {
     const ownedNames = new Set(squad.players.map((player) => player.playerName.toLocaleLowerCase()));
     return { mode: "MY_TEAM", entryId: squad.entryId, gameweek: squad.gameweek, entryName: squad.entryName,
       captain: squad.captain.playerName, viceCaptain: squad.viceCaptain.playerName,
       nonOwnedCandidateNames: plan.playerEntities.filter((name) => !ownedNames.has(name.toLocaleLowerCase())),
-      players: squad.players.map((player) => ({ name: player.playerName, fplPlayerId: player.fplPlayerId, owned: true, starting: player.isStarter, benchOrder: player.benchOrder, position: player.position, club: player.teamName, price: player.currentPrice })) };
+      players: squad.players.map((player) => ({ name: player.playerName, fplPlayerId: player.fplPlayerId, fplTeamId: player.fplTeamId, owned: true, starting: player.isStarter, benchOrder: player.benchOrder, position: player.position, club: player.teamName, price: player.currentPrice })) };
   }
 }
 

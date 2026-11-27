@@ -6,6 +6,12 @@ Run the full application locally with **your own database and API keys**. It sta
 
 The application has **no authentication**. Keep private mode on your own computer and bind it to localhost; do not expose it through a public server, tunnel or port forward. Processing and AI requests use your accounts and can incur provider charges.
 
+## Private Transfer Planner
+
+The private `/planner` supports saved transfer scenarios, bank/free-transfer/hit validation, chip windows and saved per-Gameweek starting XI/bench/captaincy. Click a player's substitution icon, then an eligible teammate to swap; illegal targets darken and are disabled. Use **Save plan** to persist the scenario. Confirm manual financial values first; these tools never submit real FPL actions. Planner and personal finances are unavailable in public mode.
+
+See [planner rules and usage](docs/TRANSFER_PLANNER.md), [feature status](FEATURES.md), [development safeguards](docs/DEVELOPMENT_SAFEGUARDS.md), and [daily-use/development setup](docs/LOCAL_DEVELOPMENT.md). Development uses port 2001; the owner's daily-use production build uses port 3000. GitHub branch publication and public deployment are separate actions.
+
 ## Prerequisites
 
 - Node.js 22 or newer.

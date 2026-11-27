@@ -32,7 +32,7 @@ export default async function SquadPage() {
     }
     props = { entryId, initialSquad: squad, initialMessage: statusMessage, initialIntelligence: intelligence, fixtureCalendar };
   } catch (error) {
-    props = { entryId: null, initialSquad: null, initialMessage: error instanceof Error ? error.message : "FPL squad configuration could not be loaded.", initialIntelligence: null, fixtureCalendar: emptySquadFixtureCalendar() };
+    props = { entryId: null, initialSquad: null, loadFailed: true, initialMessage: error instanceof Error ? error.message : "FPL squad configuration could not be loaded.", initialIntelligence: null, fixtureCalendar: emptySquadFixtureCalendar() };
   }
   return <SquadView {...props} />;
 }

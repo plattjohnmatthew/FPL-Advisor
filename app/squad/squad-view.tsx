@@ -15,7 +15,7 @@ import { buildInsightSourceUrl, formatTimestamp, getInsightPlaybackSeconds } fro
 import { SquadPitch } from "./squad-pitch";
 import type { SquadFixtureCalendar } from "@/lib/fpl/fixture-runs";
 
-export default function SquadView({ entryId, initialSquad, initialMessage, initialIntelligence, fixtureCalendar }: { entryId: number | null; initialSquad: StoredFplSquad | null; initialMessage: string | null; initialIntelligence: SquadIntelligence | null; fixtureCalendar: SquadFixtureCalendar }) {
+export default function SquadView({ entryId, initialSquad, initialMessage, initialIntelligence, fixtureCalendar, loadFailed = false }: { loadFailed?: boolean; entryId: number | null; initialSquad: StoredFplSquad | null; initialMessage: string | null; initialIntelligence: SquadIntelligence | null; fixtureCalendar: SquadFixtureCalendar }) {
   const showcase=useShowcaseAction(); const capabilities=useCapabilities();
   const router = useRouter();
   const [squad, setSquad] = useState(initialSquad); const [message, setMessage] = useState(initialMessage); const [busy, setBusy] = useState(false);
@@ -49,9 +49,10 @@ export default function SquadView({ entryId, initialSquad, initialMessage, initi
     finally { setAsking(false); }
   }
   return <main id="main-content" className="dashboard-shell detail-shell squad-shell">
+    {capabilities.canWriteData && <nav><Link href="/planner">Transfer Planner →</Link></nav>}
     <header className="dashboard-hero"><div><p className="eyebrow">Personal squad</p><h1>My Squad</h1><p>Latest publicly available post-deadline picks with the official upcoming fixture calendar.</p></div><div className="hero-actions"><Button onClick={refresh} loading={busy} disabled={entryId === null && capabilities.canRefreshFpl}>Refresh team & fixtures</Button>{!capabilities.canWriteData && <ShowcaseActionGate action="Change FPL entry" description="Choose and save your own FPL entry in the full local application."><Button variant="secondary">Change FPL entry</Button></ShowcaseActionGate>}{entryId && <p>Entry {entryId}</p>}</div></header>
     {message && <p className={squad?.stale ? "error-text" : "empty-state"} role="status">{message}</p>}
-    {!squad ? <section className="panel"><h2>No public squad available yet</h2><p>FPL only publishes an entry’s Gameweek picks after that Gameweek deadline. Refresh after the deadline; no login or private team access is used.</p></section> : <>
+    {!squad ? <section className="panel"><h2>{loadFailed ? "Squad could not be loaded" : "No public squad available yet"}</h2><p>{loadFailed ? "Resolve the connection or configuration error above, then reload this page." : "FPL only publishes an entry’s Gameweek picks after that Gameweek deadline. Refresh after the deadline; no login or private team access is used."}</p></section> : <>
       <section className="panel squad-summary"><div><p className="eyebrow">Latest publicly available</p><h2>{squad.entry.entryName} · Gameweek {squad.gameweek}</h2><p>{squad.entry.managerName}{squad.activeChip ? ` · ${squad.activeChip}` : ""}</p><p className="freshness">Squad updated: {formatFreshness(squad.retrievedAt)} · FPL data updated: {formatFreshness(squad.fplDataUpdatedAt)}</p></div><div><strong>{squad.eventPoints ?? "—"}</strong><span>GW points</span></div><div><strong>{squad.totalPoints ?? "—"}</strong><span>Total points</span></div></section>
       <SquadPitch picks={squad.picks} fixtureCalendar={calendar} />
       <nav className="squad-research-actions" aria-label="Squad research actions">{SQUAD_RESEARCH_ACTIONS.map((item) => <Link prefetch={false} className="button-link secondary-button" key={item.label} href={item.href}>{item.label}</Link>)}</nav>

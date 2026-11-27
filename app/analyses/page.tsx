@@ -3,6 +3,8 @@ import { notFound as publicNotFound } from "next/navigation";
 import { SupabaseResearchAnalysisStore } from "@/lib/research/analysis-repository";
 import { buildInsightSourceUrl, formatTimestamp, getInsightPlaybackSeconds } from "@/lib/episodes/presentation";
 import { formatDisplayDate } from "@/lib/dates/display";
+import { OfficialFixtureSources } from "@/components/official-fixture-sources";
+import { ManagerContextSources } from "@/components/manager-context-sources";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,8 @@ export default async function AnalysesPage() {
         <div className="analysis-body"><p className="answer-summary">{response.answer.answerSummary}</p>
           {response.answer.findings.length > 0 && <ul>{response.answer.findings.map((finding, index) => <li key={`${finding.type}-${index}`}><strong>{finding.statement}</strong><p>{finding.explanation}</p></li>)}</ul>}
           {response.answer.insufficientEvidence && <p className="insufficient-evidence">{response.answer.insufficientEvidence}</p>}
+          <OfficialFixtureSources response={response} />
+          <ManagerContextSources response={response} />
           {response.sources.length > 0 && <div className="answer-sources"><h3>Source episodes used</h3><ul>{response.sources.map((source) => { const playback = getInsightPlaybackSeconds(source.timestampSeconds); return <li key={source.episodeId}><a href={buildInsightSourceUrl(source.sourceUrl, source.timestampSeconds)} target="_blank" rel="noreferrer">{source.episodeTitle}{playback == null ? "" : ` · from ${formatTimestamp(playback)}`}</a><span>{source.sourceName} · {formatDisplayDate(source.publishedAt)}</span></li>; })}</ul></div>}
         </div>
       </details>; })}

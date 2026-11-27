@@ -8,6 +8,7 @@ import { formatDisplayDate } from "@/lib/dates/display";
 import { getEntityInsightExplorer } from "@/lib/entities/repository";
 import { ENTITY_RANGE_PRESETS, resolveEntityRange } from "@/lib/entities/scope";
 import { buildInsightSourceUrl, formatTimestamp, getInsightPlaybackSeconds } from "@/lib/episodes/presentation";
+import { PlayerPlanStatus } from "@/components/player-plan-status";
 
 export const metadata = { title: "Player and team research | FPL Research", description: "Explore creator opinions, chronology and evidence for a player or team." };
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export default async function EntityPage({ params, searchParams }: { params: Pro
   return <main className="detail-shell entity-research-shell"><nav className="detail-nav"><Link prefetch={false} href={owned ? "/squad" : `/players${queryFor({})}`}>← {owned ? "Back to My Team" : "Search players and teams"}</Link></nav>
     <header className="detail-header"><p className="section-number">{humanize(entity.type)} insight explorer {owned && <span className="owned-marker">In your team</span>}</p><h1>{entity.name}</h1><p>{range.label} · Summary of stored creator opinions, not verified current FPL facts.</p>
       {entity.fplMetadata && <EntityMetadata metadata={entity.fplMetadata} type={entity.type} />}
+      {entity.type === "PLAYER" && Boolean(entity.fplMetadata?.fpl_player_id) && <PlayerPlanStatus playerId={Number(entity.fplMetadata?.fpl_player_id)} />}
       <Link prefetch={false} className="button-link" href={researchQuestionHref(`What are creators saying about ${entity.name}?`, { scope: range.preset === "14d" ? "LAST_14_DAYS" : range.preset === "7d" ? "LAST_7_DAYS" : range.preset === "30d" ? "LAST_30_DAYS" : range.preset === "season" ? "THIS_SEASON" : range.preset === "all" ? "ALL_HISTORY" : "CUSTOM", from: range.fromDate, to: range.toDate })}>Ask AI about {entity.name}</Link>
       <div className="entity-metrics"><div><strong>{entity.insightCount}</strong><span>Insights</span></div><div><strong>{entity.episodeCount}</strong><span>Episodes</span></div><div><strong>{entity.creatorCount}</strong><span>Distinct creators</span></div><div><strong>{humanize(entity.sentiment)}</strong><span>Creator sentiment</span></div></div>
       {Object.keys(entity.recommendationDistribution).length > 0 && <p className="distribution"><strong>Recommendations:</strong> {Object.entries(entity.recommendationDistribution).map(([name, count]) => `${name} ${count}`).join(" · ")}</p>}

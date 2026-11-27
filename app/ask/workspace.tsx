@@ -9,13 +9,16 @@ import { DEFAULT_RESEARCH_SCOPE, type ResearchContextMode, type ResearchResponse
 import { OVERVIEW_PROMPTS } from "@/lib/research/navigation";
 import { answerSections, creatorBreadth, followUpQuestions, resolveCitations, scopeDescription } from "@/lib/research/presentation";
 import { buildInsightSourceUrl } from "@/lib/episodes/presentation";
+import { citedFixtureTeams } from "@/lib/research/fixture-context";
+import { OfficialFixtureSources } from "@/components/official-fixture-sources";
+import { ManagerContextSources } from "@/components/manager-context-sources";
 
 type Turn = { response: ResearchResponse; mode: ResearchContextMode };
 const scopes: Array<[ResearchScopePreset, string]> = [["LAST_7_DAYS", "Last 7 days"], ["LAST_14_DAYS", "Last 14 days"], ["LAST_30_DAYS", "Last 30 days"], ["THIS_WEEK", "This week"], ["THIS_SEASON", "This season"], ["ALL_HISTORY", "All history"], ["CUSTOM", "Custom"]];
 
 function Citations({ ids, response }: { ids: string[]; response: ResearchResponse }) {
   const breadth = creatorBreadth(ids, response.sources);
-  return <><div className="ask-citations">{resolveCitations(ids, response.sources).map(({ id, source, href }) => <Link prefetch={false} key={id} href={href} title={source.episodeTitle}>{source.sourceName} · {source.publishedAt.slice(0, 10)}</Link>)}</div>{breadth !== null && <p className="ask-note">{breadth} distinct creator{breadth === 1 ? "" : "s"} cited · breadth is not agreement</p>}</>;
+  return <><div className="ask-citations">{resolveCitations(ids, response.sources).map(({ id, source, href }) => <Link prefetch={false} key={id} href={href} title={source.episodeTitle}>{source.sourceName} · {source.publishedAt.slice(0, 10)}</Link>)}{citedFixtureTeams(response.officialFixtureContext, ids).map(team => <Link prefetch={false} key={team.evidenceId} href="/fixtures" title="Current fixture table; exact saved evidence is listed below">Official FPL · {team.teamName} · saved {response.officialFixtureContext?.updatedAt?.slice(0, 10) ?? "unknown"}</Link>)}</div>{breadth !== null && <p className="ask-note">{breadth} distinct creator{breadth === 1 ? "" : "s"} cited · breadth is not agreement</p>}</>;
 }
 
 export function ResearchAnswer({ response, mode }: Turn) {
@@ -25,6 +28,8 @@ export function ResearchAnswer({ response, mode }: Turn) {
     {answerSections(response).map((section) => <section key={section.title}><h3>{section.title}</h3>{section.findings.map((finding, index) => <div className="ask-finding" key={index}><h4>{finding.statement}</h4><p>{finding.explanation}</p><Citations ids={finding.evidenceIds} response={response} /></div>)}</section>)}
     {response.answer.insufficientEvidence && <section className="ask-caveat"><h3>Caveats</h3><p>{response.answer.insufficientEvidence}</p><p>Try a broader date scope or a specific player, team or decision.</p></section>}
     {response.sources.length > 0 && <section><h3>Sources</h3><p className="ask-note">Dated creator opinions. Multiple episodes from one creator do not establish wider agreement.</p><ul className="ask-source-list">{response.sources.map((source) => <li key={source.episodeId}><Link prefetch={false} href={`/episodes/${encodeURIComponent(source.episodeId)}`}>{source.episodeTitle}</Link><span>{source.sourceName} · {source.publishedAt.slice(0, 10)}</span><a href={buildInsightSourceUrl(source.sourceUrl, source.timestampSeconds)} target="_blank" rel="noreferrer">Original source ↗</a></li>)}</ul></section>}
+    <OfficialFixtureSources response={response} />
+    <ManagerContextSources response={response} />
     {mode === "MY_TEAM" && <aside className="ask-note">Squad membership, price, club and position are application metadata, separate from creator opinion. <Link prefetch={false} href="/squad">Inspect your selected squad</Link>.</aside>}
   </article>;
 }
@@ -71,6 +76,6 @@ export function AskWorkspace({ initialQuestion = "", initialScope = DEFAULT_RESE
       {error && <p role="alert" className="ask-error">{error} Your question is kept above so you can retry.</p>}
     </form>
     {!turns.length && <nav className="ask-suggestions" aria-label="Suggested questions">{OVERVIEW_PROMPTS.map((value) => <Button key={value} variant="secondary" disabled={Boolean(pending)} onClick={() => prefill(value)}>{value}</Button>)}</nav>}
-    <p className="ask-note">{capabilities.canAskAI ? "Answers use stored research, not live news. Conversation stays in this page session; completed analyses remain in Saved analyses. Follow-ups are independent questions using the selected scope." : "Explore scopes and suggested prompts. Submit a question to learn how to enable live research locally."}</p>
+    <p className="ask-note">{capabilities.canAskAI ? "Answers use stored creator research and saved official fixtures, not live news. The time scope filters creator research; fixture context uses the latest saved upcoming schedule. Conversation stays in this page session; completed analyses remain in Saved analyses. Follow-ups are independent questions using the selected scope." : "Explore scopes and suggested prompts. Submit a question to learn how to enable live research locally."}</p>
   </div>;
 }

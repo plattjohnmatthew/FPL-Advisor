@@ -1,11 +1,16 @@
+param([switch]$Development)
+
 $ErrorActionPreference = "Stop"
 
 $projectPath = Split-Path -Parent $PSScriptRoot
-$appUrl = "http://localhost:3000"
+$appPort = if ($Development) { 2001 } else { 3000 }
+$appUrl = "http://localhost:$appPort"
 $npmPath = "C:\Program Files\nodejs\npm.cmd"
-$stdoutLog = Join-Path $projectPath ".next\desktop-launcher.log"
-$stderrLog = Join-Path $projectPath ".next\desktop-launcher-error.log"
-$portInUse = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
+$logDirectory = Join-Path $projectPath ".local-runtime"
+New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+$stdoutLog = Join-Path $logDirectory "server-$appPort.log"
+$stderrLog = Join-Path $logDirectory "server-$appPort-error.log"
+$portInUse = Get-NetTCPConnection -LocalPort $appPort -State Listen -ErrorAction SilentlyContinue
 
 if (-not $portInUse) {
   $staleLock = Join-Path $projectPath ".next\dev\lock"
@@ -19,7 +24,11 @@ if (-not $portInUse) {
     exit 1
   }
 
-  Start-Process -FilePath $npmPath -ArgumentList "run", "dev" -WorkingDirectory $projectPath -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+  if (-not $Development -and -not (Test-Path -LiteralPath (Join-Path $projectPath '.next-private-check/BUILD_ID'))) {
+    throw "Daily-use build is missing. Run npm run build:daily first."
+  }
+  $serverScript = if ($Development) { "dev:2001" } else { "start:daily" }
+  Start-Process -FilePath $npmPath -ArgumentList "run", $serverScript -WorkingDirectory $projectPath -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
 
   $deadline = (Get-Date).AddSeconds(45)
   do {
